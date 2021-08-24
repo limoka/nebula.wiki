@@ -82,7 +82,7 @@ public class YourCustomPacket
     
     public YourCustomPacket() { } //Make sure to keep default constructor
 
-    public YourCustomPacket(int customValue)
+    public YourCustomPacket(int planetId, int customValue)
     {
         this.planetId = planetId;
         this.customValue = customValue;
@@ -109,4 +109,41 @@ public class YourCustomPacketProcessor : BasePacketProcessor<YourCustomPacket>
     }
 }
 ```
+### Access to some Nebula classes
+You can access some classes from Nebula by using NebulaModAPI class getters. For more look at source code of Nebula API
+```cs
+NebulaModAPI.GetLocalPlayer().IsMasterClient
+```
 
+### Sending packets
+When sending packets you need to know on which side code is running. To do that you can use LocalPlayer, FactoryManager and SimulatedWorld classes in your code. 
+```cs
+INebulaPlayer localPlayer = NebulaModAPI.GetLocalPlayer();
+
+// Send packet to host (If running on client)
+localPlayer.SendPacket(new YourCustomPacket(planetId, yourData));
+
+// Send packet to all players within one star system
+localPlayer.SendPacketToStar(new YourCustomPacket(planetId, yourData), GameMain.galaxy.PlanetById(planetId).star.id);
+```
+
+### Sync custom Factory Data
+If your mod adds custom data that exists for each planet you can create a class implementing `IModData<PlanetFactory>` and register it:
+```cs
+public class CustomFactoryDataSerializer : IModData<PlanetFactory>
+{
+    public void Export(PlanetFactory inst, BinaryWriter w)
+    {
+        // Export your data
+    }
+
+    public void Import(PlanetFactory inst, BinaryReader r)
+    {
+        // Import your data
+    }
+}
+
+// In your Plugin Awake call
+NebulaModAPI.RegisterModFactoryData(new CustomFactoryDataSerializer());
+
+```
