@@ -9,3 +9,104 @@
 4. Add a `Nebula` and `Nebula API` folders inside the `BepInEx\Plugins` folder
 5. Install both plugins into created folders.
 6. Use assembly in Nebula API folder as dependency in your mod project
+
+## Example usage
+### Mod plugin class
+Implement `IMultiplayerMod` interface:
+```cs
+[BepInPlugin(GUID, NAME, VERSION)]
+[BepInDependency(NebulaModAPI.API_GUID)]
+public class YourMod : BaseUnityPlugin, IMultiplayerMod {
+
+    public const string GUID = "your.plugin.guid";
+    public const string NAME = "Example Name";
+    public const string VERSION = "1.0.0";
+
+    public string Version => VERSION;
+    public bool CheckVersion => true;
+
+    void Awake()
+    {
+
+        //...
+
+        NebulaModAPI.RegisterPackets(Assembly.GetExecutingAssembly());
+    }
+}
+```
+If you need to sync mod settings on joining to server implement `IMultiplayerModWithSettings` instead of `IMultiplayerMod`. You only need to do this if your mod changes behavior drastically depending on config. 
+```cs
+[BepInPlugin(GUID, NAME, VERSION)]
+[BepInDependency(NebulaModAPI.API_GUID)]
+public class YourMod : BaseUnityPlugin, IMultiplayerModWithSettings {
+
+    public const string GUID = "your.plugin.guid";
+    public const string NAME = "Example Name";
+    public const string VERSION = "1.0.0";
+
+    public string Version => VERSION;
+    public bool CheckVersion => true;
+
+    void Awake()
+    {
+
+        //...
+
+        NebulaModAPI.RegisterPackets(Assembly.GetExecutingAssembly());
+    }
+
+    public void Export(BinaryWriter w)
+    {
+        // Export data here
+    }
+
+    public void Import(BinaryReader r)
+    {
+        // Import data here
+    }
+}
+```
+### Creating packets
+Create a class and follow this example:
+```cs
+public class YourCustomPacket
+{
+    // Only use auto properties here
+    public int planetId { get; set; }
+
+    // Save any primitive type here
+    public int customValue { get; set; }
+	
+    // If you have data structures that are not primitives use Binary Reader and Writer provided by NebulaModAPI class and save data into bytearray
+    public byte[] data { get; set; }
+    
+    public YourCustomPacket() { } //Make sure to keep default constructor
+
+    public YourCustomPacket(int customValue)
+    {
+        this.planetId = planetId;
+        this.customValue = customValue;
+		
+	// Using Binary Writer
+	using IWriterProvider p = NebulaModAPI.GetBinaryWriter();
+        // Write to p.BinaryWriter here
+        data = p.CloseAndGetBytes();
+    }
+}
+
+[RegisterPacketProcessor] // This attribute lets Nebula know this packet proccessor exists
+public class YourCustomPacketProcessor : BasePacketProcessor<YourCustomPacket>
+{
+    public override void ProcessPacket(YourCustomPacket packet, INebulaConnection conn)
+    {
+        PlanetData planet = GameMain.galaxy.PlanetById(packet.planetId);
+        // Handle received packets here. You can look at packets in NebulaNetwork/PacketProcessors subfolder for more examples
+		
+	// Using Binary Reader
+	using IReaderProvider p = NebulaModAPI.GetBinaryReader(packet.data);
+            
+        // Read from p.BinaryReader here
+    }
+}
+```
+
