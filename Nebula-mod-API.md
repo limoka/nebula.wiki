@@ -23,7 +23,6 @@ public class YourMod : BaseUnityPlugin, IMultiplayerMod {
     public const string VERSION = "1.0.0";
 
     public string Version => VERSION;
-    public bool CheckVersion => true;
 
     void Awake()
     {
@@ -45,7 +44,6 @@ public class YourMod : BaseUnityPlugin, IMultiplayerModWithSettings {
     public const string VERSION = "1.0.0";
 
     public string Version => VERSION;
-    public bool CheckVersion => true;
 
     void Awake()
     {
