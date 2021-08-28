@@ -12,7 +12,9 @@
 
 ## Releasing plugin with nebula support.
 1. Don't add NebulaAPI dll to your Thunderstore archive.
-2. 
+2. Add `"nebula-NebulaMultiplayerModApi-1.0.0",` line to your dependencies in `manifest.json`
+3. Make sure to mention in manual installation guide that NebulaAPI plugin is required.
+4. Don't forget to mention in your README that your mod is compatible with Nebula Multiplayer Mod
 
 ## Example usage
 ### Mod plugin class
