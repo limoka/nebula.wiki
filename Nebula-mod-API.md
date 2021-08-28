@@ -6,9 +6,13 @@
    - Unzip the content to `C:\Program Files (x86)\Steam\steamapps\common\Dyson Sphere Program\BepInEx`
    - Run the game once to activate BepInEx (new subfolders should appears in the BepInEx folder)
 3. Download latest Nebula and API packages from Thunderstore.
-4. Add a `Nebula` and `Nebula API` folders inside the `BepInEx\Plugins` folder
+4. Add a `nebula-NebulaMultiplayerMod` and `nebula-NebulaMultiplayerModApi` folders inside the `BepInEx\Plugins` folder
 5. Install both plugins into created folders.
-6. Use assembly in Nebula API folder as dependency in your mod project
+6. Use assembly in `nebula-NebulaMultiplayerModApi` folder as dependency in your mod project
+
+## Releasing plugin with nebula support.
+1. Don't add NebulaAPI dll to your Thunderstore archive.
+2. 
 
 ## Example usage
 ### Mod plugin class
@@ -23,6 +27,12 @@ public class YourMod : BaseUnityPlugin, IMultiplayerMod {
     public const string VERSION = "1.0.0";
 
     public string Version => VERSION;
+
+    public bool CheckVersion(string hostVersion, string clientVersion)
+    {
+        // You can do more complex version checking here
+        return hostVersion.Equals(clientVersion);
+    }
 
     void Awake()
     {
@@ -44,6 +54,12 @@ public class YourMod : BaseUnityPlugin, IMultiplayerModWithSettings {
     public const string VERSION = "1.0.0";
 
     public string Version => VERSION;
+
+    public bool CheckVersion(string hostVersion, string clientVersion)
+    {
+        // You can do more complex version checking here
+        return hostVersion.Equals(clientVersion);
+    }
 
     void Awake()
     {
@@ -80,6 +96,7 @@ public class YourCustomPacket
     
     public YourCustomPacket() { } //Make sure to keep default constructor
 
+    // If you need more examples check NebulaModel/Packets subfolder
     public YourCustomPacket(int planetId, int customValue)
     {
         this.planetId = planetId;
@@ -98,7 +115,7 @@ public class YourCustomPacketProcessor : BasePacketProcessor<YourCustomPacket>
     public override void ProcessPacket(YourCustomPacket packet, INebulaConnection conn)
     {
         PlanetData planet = GameMain.galaxy.PlanetById(packet.planetId);
-        // Handle received packets here. You can look at packets in NebulaNetwork/PacketProcessors subfolder for more examples
+        // Handle received packets here. If you need more examples check NebulaNetwork/PacketProcessors subfolder
 		
 	// Using Binary Reader
 	using IReaderProvider p = NebulaModAPI.GetBinaryReader(packet.data);
@@ -110,38 +127,106 @@ public class YourCustomPacketProcessor : BasePacketProcessor<YourCustomPacket>
 ### Access to some Nebula classes
 You can access some classes from Nebula by using NebulaModAPI class getters. For more look at source code of Nebula API
 ```cs
-NebulaModAPI.GetLocalPlayer().IsMasterClient
+IMultiplayerSession session = NebulaModAPI.MultiplayerSession;
+INetworkProvider network = session.Network;
+ILocalPlayer player = session.LocalPlayer;
+IFactoryManager factories = session.Factories;
 ```
 
 ### Sending packets
-When sending packets you need to know on which side code is running. To do that you can use LocalPlayer, FactoryManager and SimulatedWorld classes in your code. 
+When sending packets you need to know on which side code is running. To do that you can use LocalPlayer class in your code. Also note that packet processors have `IsHost` variable
 ```cs
-INebulaPlayer localPlayer = NebulaModAPI.GetLocalPlayer();
+ILocalPlayer localPlayer = NebulaModAPI.MultiplayerSession.LocalPlayer;
+INetworkProvider network = NebulaModAPI.MultiplayerSession.Network;
 
 // Send packet to host (If running on client)
-localPlayer.SendPacket(new YourCustomPacket(planetId, yourData));
+network.SendPacket(new YourCustomPacket(planetId, yourData));
 
 // Send packet to all players within one star system
-localPlayer.SendPacketToStar(new YourCustomPacket(planetId, yourData), GameMain.galaxy.PlanetById(planetId).star.id);
+network.SendPacketToStar(new YourCustomPacket(planetId, yourData), GameMain.galaxy.PlanetById(planetId).star.id);
 ```
 
 ### Sync custom Factory Data
-If your mod adds custom data that exists for each planet you can create a class implementing `IModData<PlanetFactory>` and register it:
+If your mod adds custom data that exists for each planet or star you can listen to events in NebulaModAPI and send packets accordingly:
 ```cs
-public class CustomFactoryDataSerializer : IModData<PlanetFactory>
+// This is request packet, clients will send it when they need to load a planet
+public class CustomFactoryLoadRequest
 {
-    public void Export(PlanetFactory inst, BinaryWriter w)
+    public int planetId { get; set; }
+
+    public CustomFactoryLoadRequest() { }
+    public CustomFactoryLoadRequest(int planetId)
     {
-        // Export your data
+        this.planetId = planetId;
+    }
+}
+
+[RegisterPacketProcessor]
+public class CustomFactoryLoadRequestProcessor : BasePacketProcessor<CustomFactoryLoadRequest>
+{
+    public override void ProcessPacket(CustomFactoryLoadRequest packet, INebulaConnection conn)
+    {
+        if (IsClient) return;
+
+        PlanetData planet = GameMain.galaxy.PlanetById(packet.planetID);
+        PlanetFactory factory = GameMain.data.GetOrCreateFactory(planet);
+
+        using IWriterProvider p = NebulaModAPI.GetBinaryWriter();
+        
+        // Write to p.BinaryWriter here
+		
+        conn.SendPacket(new CustomFactoryData(packet.planetID, p.CloseAndGetBytes()));
+    }
+}
+
+// This is a response packet from server with requested data
+public class CustomFactoryData
+{
+    public int planetId { get; set; }
+    public byte[] binaryData { get; set; }
+
+    public CustomFactoryData() { }
+    public CustomFactoryData(int id, byte[] data)
+    {
+        planetId = id;
+        binaryData = data;
+    }
+}
+
+[RegisterPacketProcessor]
+public class CustomFactorDataProcessor : BasePacketProcessor<CustomFactoryData>
+{
+    internal static Dictionary<int, byte[]> pendingData = new Dictionary<int, byte[]>();
+    
+    public override void ProcessPacket(CustomFactoryData packet, INebulaConnection conn)
+    {
+        if (IsHost) return;
+
+	// We need to wait due to how Nebula works
+	// Note that for star packets you can process the packet here
+        pendingData.Add(packet.planetId, packet.binaryData);
     }
 
-    public void Import(PlanetFactory inst, BinaryReader r)
+    // This is actual place where we process the packet
+    public static void ProcessBytesLater(int planetId)
     {
-        // Import your data
+        if (!NebulaModAPI.IsMultiplayerActive || NebulaModAPI.MultiplayerSession.LocalPlayer.IsHost) return;
+        if (!pendingData.TryGetValue(planetId, out byte[] bytes)) return;
+        pendingData.Remove(planetId);
+        
+        using IReaderProvider p = NebulaModAPI.GetBinaryReader(bytes);
+        PlanetFactory factory = GameMain.galaxy.PlanetById(planetId).factory;
+        
+	// Read from p.BinaryReader here
     }
 }
 
 // In your Plugin Awake call
-NebulaModAPI.RegisterModFactoryData(new CustomFactoryDataSerializer());
 
+NebulaModAPI.OnPlanetLoadRequest += planetId =>
+{
+    NebulaModAPI.MultiplayerSession.Network.SendPacket(new CustomFactoryLoadRequest(planetId));
+};
+
+NebulaModAPI.OnPlanetLoadFinished += CustomFactorDataProcessor.ProcessBytesLater;
 ```
